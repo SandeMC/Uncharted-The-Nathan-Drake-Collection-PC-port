@@ -28,5 +28,5 @@ void main() {
         discard;
     }
     vec3 encoded = clamp(o.rgb / o.a, 0.0, 1.0);
-    color = vec4(Hdr10FromLinear(LinearFromGamma22(encoded), pp.ui_nits), o.a);
+    color = vec4(Hdr10FromLinear(SrgbDecode(encoded), pp.ui_nits, pp.peak_nits), o.a);
 }

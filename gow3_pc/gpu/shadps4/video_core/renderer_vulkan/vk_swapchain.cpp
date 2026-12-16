@@ -3,6 +3,7 @@
 
 #include <chrono>
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
@@ -62,6 +63,12 @@ Swapchain::Swapchain(const Instance& instance_, const Frontend::WindowSDL& windo
         surface = CreateSurface(instance.GetInstance(), window);
         FindPresentFormat();
         FindPresentMode();
+    }
+    const auto raw_device = static_cast<VkDevice>(instance.GetDevice());
+    if (instance.IsHdrMetadataSupported()) {
+        set_hdr_metadata = reinterpret_cast<PFN_vkSetHdrMetadataEXT>(
+            VULKAN_HPP_DEFAULT_DISPATCHER.vkGetDeviceProcAddr(raw_device,
+                                                             "vkSetHdrMetadataEXT"));
     }
     // Headless sessions have no HDR output either (supports_hdr stays false).
     KeepNativeCompositeOnlyWithHdr(supports_hdr && Gow3Settings::Get().hdr);
@@ -130,6 +137,9 @@ void Swapchain::Create(u32 width_, u32 height_) {
 
     SetupImages();
     RefreshSemaphores();
+    if (needs_hdr) {
+        UpdateHdrMetadata(float(Gow3Settings::Get().hdr_peak_nits.load()));
+    }
 }
 
 void Swapchain::Recreate(u32 width_, u32 height_) {
@@ -277,6 +287,49 @@ void Swapchain::FindPresentFormat() {
         }) != formats.end();
     // Also make sure that user allowed us to use HDR
     supports_hdr &= EmulatorSettings.IsHdrAllowed();
+    // gow3: hybrid laptops present the dGPU's swapchain through the iGPU that owns the display.
+    // The selected dGPU then lists no HDR10 surface format (it has no display output of its
+    // own), while the display GPU does; the dGPU still accepts an HDR10 swapchain and presents
+    // it through the display GPU. Treat HDR as available when another physical device on this
+    // instance offers HDR10 on the surface and the selected GPU has the 10-bit format.
+    if (!supports_hdr && EmulatorSettings.IsHdrAllowed() &&
+        std::ranges::any_of(formats, [](const vk::SurfaceFormatKHR& format) {
+            return format.format == SURFACE_FORMAT_HDR.format;
+        })) {
+        const vk::PhysicalDevice selected = instance.GetPhysicalDevice();
+        for (const vk::PhysicalDevice physical : instance.GetPhysicalDevices()) {
+            if (physical == selected) {
+                continue;
+            }
+            bool can_present = false;
+            const auto families = physical.getQueueFamilyProperties();
+            for (u32 family = 0; family < families.size(); ++family) {
+                const auto [support_result, supported] =
+                    physical.getSurfaceSupportKHR(family, surface);
+                if (support_result == vk::Result::eSuccess && supported) {
+                    can_present = true;
+                    break;
+                }
+            }
+            if (!can_present) {
+                continue;
+            }
+            const auto [other_result, other_formats] = physical.getSurfaceFormatsKHR(surface);
+            if (other_result != vk::Result::eSuccess) {
+                continue;
+            }
+            if (std::ranges::any_of(other_formats, [](const vk::SurfaceFormatKHR& format) {
+                    return format == SURFACE_FORMAT_HDR;
+                })) {
+                supports_hdr = true;
+                std::printf("Swapchain: HDR10 offered by the display GPU %s; %s presents through it\n",
+                            physical.getProperties().deviceName.data(),
+                            selected.getProperties().deviceName.data());
+                std::fflush(stdout);
+                break;
+            }
+        }
+    }
 
     // If there is a single undefined surface format, the device doesn't care, so we'll just use
     // RGBA sRGB.
@@ -424,6 +477,7 @@ void Swapchain::Destroy() {
         device.destroySwapchainKHR(swapchain);
         swapchain = nullptr;
     }
+    hdr_metadata_peak = 0.0f;
 
     for (const auto& sem : image_acquired) {
         device.destroySemaphore(sem);
@@ -446,6 +500,33 @@ void Swapchain::Destroy() {
     }
     acquire_fences.clear();
     acquire_armed.clear();
+}
+
+void Swapchain::UpdateHdrMetadata(float peak_nits) {
+    if (!needs_hdr || !swapchain || !set_hdr_metadata || peak_nits <= 0.0f) {
+        return;
+    }
+    if (hdr_metadata_peak > 0.0f && std::abs(hdr_metadata_peak - peak_nits) < 0.5f) {
+        return;
+    }
+    VkHdrMetadataEXT metadata{};
+    metadata.sType = VK_STRUCTURE_TYPE_HDR_METADATA_EXT;
+    metadata.displayPrimaryRed = {0.708f, 0.292f};   // Rec. 2020
+    metadata.displayPrimaryGreen = {0.170f, 0.797f};
+    metadata.displayPrimaryBlue = {0.131f, 0.046f};
+    metadata.whitePoint = {0.3127f, 0.3290f};        // D65
+    metadata.maxLuminance = peak_nits;
+    metadata.minLuminance = 0.0f;
+    metadata.maxContentLightLevel = peak_nits;
+    metadata.maxFrameAverageLightLevel = peak_nits * 0.5f;
+    const VkSwapchainKHR raw_swapchain = static_cast<VkSwapchainKHR>(swapchain);
+    set_hdr_metadata(static_cast<VkDevice>(instance.GetDevice()), 1, &raw_swapchain, &metadata);
+    static bool logged_metadata = false;
+    if (!logged_metadata) {
+        logged_metadata = true;
+        std::printf("HDR: VK_EXT_hdr_metadata set (peak %.0f nits, Rec.2020 D65 PQ)\n", peak_nits);
+    }
+    hdr_metadata_peak = peak_nits;
 }
 
 void Swapchain::CreateOffscreenImages() {

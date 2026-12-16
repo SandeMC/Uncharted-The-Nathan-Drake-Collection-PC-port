@@ -410,12 +410,24 @@ void ImageTab() {
                                    "Restart after enabling HDR to apply it to the scene."
                                  : "Needs a display with HDR turned on in Windows display settings.");
         ImGui::BeginDisabled(!s.hdr);
-        SliderRow("Peak brightness", s.hdr_peak_nits, 400, 4000, "%d nits",
+        SliderRow("Peak brightness", s.hdr_peak_nits, 48, 4000, "%d nits",
                   "The brightest highlights; set it to your display's peak.");
-        SliderRow("Game brightness", s.hdr_game_nits, 80, 500, "%d nits",
-                  "The brightness of white surfaces in the game (203 = the HDR reference).");
-        SliderRow("HUD brightness", s.hdr_ui_nits, 80, 500, "%d nits",
-                  "The brightness of the HUD, menus and this overlay.");
+        SliderRow("Paper white", s.hdr_game_nits, 48, 500, "%d nits",
+                  "Diffuse/reference white in nits: the game's 100% white and the reference for "
+                  "UI scaling. 203 = ITU-R BT.2408 HDR reference white (RenoDX ToneMapGameNits).");
+        SliderRow("Game brightness", s.hdr_game_brightness, 50, 200, "%d%%",
+                  "Scene exposure relative to paper white (100% = authored brightness). Changes "
+                  "the 3D scene only; the HUD and menus stay at UI brightness.");
+        SliderRow("UI brightness", s.hdr_ui_nits, 48, 500, "%d nits",
+                  "Reference white for the HUD, menus and this overlay (RenoDX UI Brightness).");
+        const char* mapper_labels[] = {"RenoDX (RenoDRT)", "ACES", "Vanilla"};
+        const int mapper_values[] = {Gow3Settings::HdrToneMapperRenoDrt,
+                                     Gow3Settings::HdrToneMapperAces,
+                                     Gow3Settings::HdrToneMapperVanilla};
+        ChoiceRow("Tone mapper", s.hdr_tone_mapper, mapper_labels, mapper_values,
+                  int(Gow3Settings::HdrToneMapperCount),
+                  "Tone mapper for the HDR scene. RenoDX (RenoDRT) is the RenoDX tonemapper; "
+                  "ACES and Vanilla use the same RenoDX pipeline alternatives.");
         ImGui::EndDisabled();
         ImGui::EndDisabled();
         ImGui::EndTable();

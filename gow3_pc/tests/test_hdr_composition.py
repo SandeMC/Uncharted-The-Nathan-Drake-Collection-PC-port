@@ -1,4 +1,4 @@
-"""HDR composition invariants: scene brightness survives UI-white rebasing."""
+"""HDR composition invariants: scene brightness survives UI-white rebasing and PQ encoding."""
 import math
 import unittest
 
@@ -13,29 +13,56 @@ def decode(v):
     return math.copysign(a/12.92 if a <= 0.04045 else ((a+0.055)/1.055)**2.4, v)
 
 
+def pq(nits):
+    """SMPTE ST 2084 inverse EOTF (nits -> PQ signal)."""
+    m1, m2 = 0.1593017578125, 78.84375
+    c1, c2, c3 = 0.8359375, 18.8515625, 18.6875
+    y = min(max(nits, 0.0) / 10000.0, 1.0) ** m1
+    return ((c1 + c2*y) / (1.0 + c3*y)) ** m2
+
+
 class CompositionTests(unittest.TestCase):
     def test_scene_luminance_survives_ui_white_changes(self):
-        for game in (80, 194, 203, 500):
-            for ui in (80, 196, 203, 500):
+        for game in (48, 80, 194, 203, 500):
+            for ui in (48, 80, 196, 203, 500):
                 for scene in (0, 0.0001, 0.002, 0.18, 1, 4, 20):
-                    original = abs(encode(scene))**2.2 * game
-                    rebased = decode(encode(scene)*(game/ui)**(1/2.2))
-                    presented = abs(encode(rebased))**2.2 * ui
-                    self.assertAlmostEqual(original, presented, delta=max(1e-8,original*1e-6))
+                    # Scene is linear, rebased from game white to UI white, stored sRGB,
+                    # decoded at presentation and multiplied by UI white.
+                    rebased = scene * game / ui
+                    stored = encode(rebased)
+                    presented = decode(stored) * ui
+                    self.assertAlmostEqual(scene * game, presented,
+                                           delta=max(1e-9, scene * game * 1e-9))
 
     def test_opaque_ui_white_tracks_ui_nits(self):
-        for ui in (80, 196, 203, 500):
-            self.assertAlmostEqual(encode(1)**2.2 * ui, ui, places=10)
+        for ui in (48, 80, 196, 203, 500):
+            self.assertAlmostEqual(decode(encode(1.0)) * ui, ui, places=10)
 
-    def test_unorm_display_white_tracks_ui_nits(self):
-        for ui in (80, 196, 203, 500):
-            self.assertEqual(1.0**2.2 * ui, ui)
-
-    def test_transparent_ui_preserves_scene(self):
+    def test_transparent_ui_blends_in_linear_light(self):
         game, ui, scene = 194, 500, 0.18
-        rebased = decode(encode(scene)*(game/ui)**(1/2.2))
-        blended = 1*0 + rebased*(1-0)
-        self.assertAlmostEqual(encode(blended)**2.2*ui, encode(scene)**2.2*game, places=9)
+        for alpha in (0.0, 0.25, 0.5, 0.75, 1.0):
+            rebased = scene * game / ui
+            blended = alpha * 1.0 + (1.0 - alpha) * rebased
+            presented = decode(encode(blended)) * ui
+            expected = (alpha * 1.0 + (1.0 - alpha) * scene * game / ui) * ui
+            self.assertAlmostEqual(expected, presented, places=9)
+
+    def test_pq_reference_white_and_peak(self):
+        # ITU-R BT.2408 reference white and common HDR10 peak values.
+        self.assertAlmostEqual(pq(100.0), 0.5080784215, places=8)
+        self.assertAlmostEqual(pq(203.0), 0.5806888810, places=8)
+        self.assertAlmostEqual(pq(1000.0), 0.7518270965, places=8)
+
+    def test_peak_clamps_bright_ui_output(self):
+        peak = 1000.0
+
+        def encode_pq(linear, white_nits):
+            nits = min(linear * white_nits, peak)
+            return pq(nits)
+
+        self.assertAlmostEqual(encode_pq(1.0, 500.0), pq(500.0), places=10)
+        self.assertAlmostEqual(encode_pq(4.0, 500.0), pq(1000.0), places=10)
+        self.assertLessEqual(encode_pq(100.0, 500.0), pq(peak) + 1e-15)
 
 
 if __name__ == '__main__':

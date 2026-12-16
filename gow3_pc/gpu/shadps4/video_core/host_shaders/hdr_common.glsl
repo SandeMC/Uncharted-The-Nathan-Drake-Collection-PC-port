@@ -25,7 +25,13 @@ vec3 SrgbEncode(vec3 linear) {
                lessThan(linear, vec3(0.0031308)));
 }
 
+vec3 SrgbDecode(vec3 encoded) {
+    return mix(pow((max(encoded, 0.0) + 0.055) / 1.055, vec3(2.4)), encoded / 12.92,
+               lessThanEqual(encoded, vec3(0.04045)));
+}
+
 // Rec. 709 linear, 1.0 = `white_nits` -> HDR10 signal.
-vec3 Hdr10FromLinear(vec3 linear, float white_nits) {
-    return PqFromNits(max(BT709_TO_BT2020 * (linear * white_nits), 0.0));
+vec3 Hdr10FromLinear(vec3 linear, float white_nits, float peak_nits) {
+    const vec3 nits = max(BT709_TO_BT2020 * (linear * white_nits), 0.0);
+    return PqFromNits(min(nits, vec3(max(peak_nits, 1.0))));
 }

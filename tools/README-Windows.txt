@@ -60,6 +60,10 @@ Known issues
   -> Uncharted.exe -> Vulkan/OpenGL present method: Prefer native, or use OBS Window Capture.
 - Uncharted 1 renders at most 2880x1620 and upscales to 4K (turn on FSR 1).
 - Frame rates above 120 are not offered: the games' movement breaks.
+- HDR10 output uses the RenoDX-style scene tone mapping (Peak brightness, Paper white,
+  Game brightness and UI brightness; 203 nits is the BT.2408 HDR reference/paper white)
+  with a selectable Tone mapper (RenoDX RenoDRT, ACES or Vanilla), and sends Rec.2020
+  PQ HDR10 metadata to the display when VK_EXT_hdr_metadata is available.
 
 Credits
 - Port, launcher and game fixes: BilalReloaded.

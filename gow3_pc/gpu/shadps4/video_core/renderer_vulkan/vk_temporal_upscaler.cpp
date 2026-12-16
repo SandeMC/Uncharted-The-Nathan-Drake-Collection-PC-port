@@ -2141,8 +2141,7 @@ void TemporalUpscaler::DecodeToHdrUi(vk::CommandBuffer cmd, vk::ImageView hdr_sc
     }
     const auto& settings = Gow3Settings::Get();
     hdr_ui_white = float(settings.hdr_ui_nits.load());
-    const float stored_scale = std::pow(float(settings.hdr_game_nits.load()) / hdr_ui_white,
-                                        1.0f / 2.2f);
+    const float stored_scale = float(settings.hdr_game_nits.load()) / hdr_ui_white;
     // The decode reads ui_image's bytes through an RGBA8 UNORM storage view (it is mutable).
     if (!hdr_scene && ui_format != vk::Format::eR8G8B8A8Unorm &&
         ui_format != vk::Format::eR8G8B8A8Srgb) {

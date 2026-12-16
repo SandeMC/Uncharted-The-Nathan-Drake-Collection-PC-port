@@ -45,10 +45,10 @@ void main() {
     if (pp.hdr == 1u) {
         color = color_linear;
     } else if (pp.hdr == 2u) {
-        // The display buffer is read through an sRGB view (or RCAS's float copy of it): undo that
-        // decode to get the game's stored values, which it made for a gamma 2.2 display.
+        // Recover the linear UI-white value from the display buffer's sRGB storage, then encode
+        // HDR10 (BT.2020 PQ) at the configured paper white, clamped to peak.
         vec3 stored = pp.srgb_input != 0u ? color_linear.rgb : SrgbEncode(color_linear.rgb);
-        color = vec4(Hdr10FromLinear(LinearFromGamma22(stored), pp.game_nits), 1.0);
+        color = vec4(Hdr10FromLinear(SrgbDecode(stored), pp.game_nits, pp.peak_nits), 1.0);
     } else {
         if (pp.srgb_input != 0u) color_linear.rgb = degamma(color_linear.rgb);
         color = vec4(gamma(color_linear.rgb), color_linear.a);

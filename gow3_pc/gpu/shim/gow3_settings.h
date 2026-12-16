@@ -24,6 +24,10 @@ inline bool IsFsr4(int upscaler) {
 }
 enum Preset : int { NativeAA = 0, Quality, Balanced, Performance, UltraPerformance, PresetCount };
 enum DebugView : int { DebugNone = 0, DebugReactive = 1, DebugMotion = 2, DebugViewCount };
+/// RenoDX tone mapper type; values match the HLSL draw.hlsl TONE_MAP_TYPE constants for the
+/// options exposed here (RenoDRT = 3, ACES = 2, Vanilla = 0).
+enum HdrToneMapper : int { HdrToneMapperRenoDrt = 0, HdrToneMapperAces = 1, HdrToneMapperVanilla = 2,
+                           HdrToneMapperCount };
 
 /// Live output resolutions: the upscaler's output and the UI host targets.
 inline constexpr int OutputWidths[] = {1280, 1920, 2560, 3840};
@@ -80,8 +84,12 @@ struct Values {
     /// reach, the game's diffuse white (SDR 1.0) and the HUD/menus.
     std::atomic<bool> hdr{false};
     std::atomic<int> hdr_peak_nits{1000};
+    /// The diffuse/reference white in nits (RenoDX ToneMapGameNits; called paper white).
     std::atomic<int> hdr_game_nits{203};
+    /// Scene exposure percent, independent of paper white (does not scale UI/HUD).
+    std::atomic<int> hdr_game_brightness{100};
     std::atomic<int> hdr_ui_nits{203};
+    std::atomic<int> hdr_tone_mapper{HdrToneMapperRenoDrt};
     /// Set by the presenter: the display accepts HDR10 (the swapchain offers Rec. 2020 PQ).
     std::atomic<bool> hdr_supported{false};
     /// Set by the presenter at start: HDR is on and the display accepts it. Only then are the
@@ -154,6 +162,10 @@ struct Values {
 };
 
 Values& Get();
+
+/// Launcher/config name and HLSL constant for an HdrToneMapper.
+const char* HdrToneMapperName(int mapper);
+float HdrToneMapType(int mapper);
 
 /// Guards the control maps (pad_map, key_map, mouse_map).
 std::mutex& ControlsMutex();

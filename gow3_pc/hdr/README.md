@@ -6,6 +6,17 @@ DLSS/DLAA, FSR 3/4, TAA and the stretch with upscaling off receive the HDR scene
 At native resolution the launcher enables the same composition path at 1:1, and the
 renderer drops it again when the display offers no HDR10. `UNCHARTED_HDR_NATIVE=0` opts out.
 
+The display chain follows RenoDX's model: scene linear values are tone mapped (selectable
+Tone mapper: RenoDX/RenoDRT, ACES or Vanilla) for `Peak brightness`, with `Game brightness`
+controlling scene exposure independently, and `Paper white` (RenoDX ToneMapGameNits; 203 nits =
+ITU-R BT.2408 reference white) giving the game's 100% white and the reference for
+`UI brightness` (RenoDX UI Brightness). Values are stored sRGB-encoded for the float HUD/display
+storage, and finally decoded to linear, clamped to the configured peak and encoded as
+Rec.2020 PQ HDR10. The final display pass and the menu overlay use the same sRGB decode/PQ
+encode. When `VK_EXT_hdr_metadata` is available the swapchain sends Rec.2020/D65 primaries and
+the peak/content light levels to the display; changing the peak brightness updates the
+metadata live.
+
 Nothing of this is built with HDR off: the float-target pipelines, the tone pass
 shadow and binding 12 exist only when HDR is on at start on an HDR10 display
 (`hdr_pipelines`), so turning HDR on in the game applies to the scene after a restart.
@@ -20,9 +31,11 @@ the runtime asset directory. Shader files are read once per process.
 
 The replacement keeps guest descriptor bindings 0-11, push constants and stage I/O.
 The current tone pipeline has 12 native descriptors (the replacement uses 0-9).
-Binding 12 is a read-only byte-address buffer containing two floats: peak nits at
-byte 0 and game-white nits at byte 4. The port uploads current slider values for
-each tone draw, so no restart or pipeline rebuild is required for brightness.
+Binding 12 is a read-only byte-address buffer containing four floats: peak nits at
+byte 0, paper-white/game-white nits at byte 4, the RenoDX tone mapper type at byte 8
+(0 Vanilla, 2 ACES, 3 RenoDRT) and the game-brightness exposure scale at byte 12.
+The port uploads current slider values for each tone draw, so no restart or pipeline
+rebuild is required for tone mapping or brightness.
 Do not mix the old specialization-constant shader with this runtime.
 
 Rebuild from PowerShell with an existing DirectX Shader Compiler:

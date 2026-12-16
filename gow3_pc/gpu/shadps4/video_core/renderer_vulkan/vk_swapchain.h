@@ -6,6 +6,7 @@
 #include <atomic>
 #include <mutex>
 #include <vector>
+#include <vulkan/vulkan.h>
 #include "common/types.h"
 #include "video_core/renderer_vulkan/vk_common.h"
 #include <vk_mem_alloc.h>
@@ -99,6 +100,9 @@ public:
     /// changed. Present thread only.
     void UpdateVsync();
 
+    /// HDR10 static metadata (VK_EXT_hdr_metadata), updated live from the peak brightness.
+    void UpdateHdrMetadata(float peak_nits);
+
     bool GetHDR() const {
         return needs_hdr;
     }
@@ -162,6 +166,8 @@ private:
     bool headless = false;
     bool needs_hdr = false;    // The game requested HDR swapchain
     bool supports_hdr = false; // SC supports HDR output
+    PFN_vkSetHdrMetadataEXT set_hdr_metadata{};
+    float hdr_metadata_peak{};
 };
 
 } // namespace Vulkan

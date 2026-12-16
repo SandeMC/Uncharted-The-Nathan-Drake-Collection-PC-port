@@ -2731,13 +2731,17 @@ void Rasterizer::DrawRecord(const GraphicsPipeline* pipeline, const PreparedDraw
     vk::DescriptorBufferInfo hdr_settings{};
     if (upscaler->HdrChain() && pipeline->HdrShadowHandle() && !float_color0) {
         const auto& settings = Gow3Settings::Get();
-        const std::array<float, 2> nits{float(settings.hdr_peak_nits.load()),
-                                      float(settings.hdr_game_nits.load())};
+        const std::array<float, 4> values{
+            float(settings.hdr_peak_nits.load()),
+            float(settings.hdr_game_nits.load()),
+            Gow3Settings::HdrToneMapType(settings.hdr_tone_mapper.load()),
+            float(settings.hdr_game_brightness.load()) / 100.0f,
+        };
         auto& stream = buffer_cache.GetStreamBuffer();
-        const auto [data, offset] = stream.Map(sizeof(nits), instance.StorageMinAlignment());
-        std::memcpy(data, nits.data(), sizeof(nits));
+        const auto [data, offset] = stream.Map(sizeof(values), instance.StorageMinAlignment());
+        std::memcpy(data, values.data(), sizeof(values));
         stream.Commit();
-        hdr_settings = {stream.Handle(), offset, sizeof(nits)};
+        hdr_settings = {stream.Handle(), offset, sizeof(values)};
     }
     EmitVertexBuffers();
     if (is_indexed) {

@@ -233,6 +233,8 @@ INI_DEFAULTS = {
     "display_mode": "windowed", "vsync": "1", "fps_limit": "60", "frames_queued": "1",
     "async_shaders": "1", "fsr1": "0", "rcas": "1", "rcas_strength": "75", "show_fps": "1",
     "upscaler": "off",
+    "hdr": "0", "hdr_peak_nits": "1000", "hdr_game_nits": "203", "hdr_game_brightness": "100",
+    "hdr_ui_nits": "203", "hdr_tone_mapper": "renodx",
     # The performance counter (Display tab): the items on its line, its corner, layout, text size
     # and background opacity. The runtime's defaults; the in-game Overlay tab writes them too.
     # Items as the runtime starts (DefaultItems: FPS, frame time, upscaler) until the game has
@@ -2264,6 +2266,35 @@ class Launcher:
                              value, self.change_sharpening, self.f_small)
         self.widgets["sharpening"] = self.row(page, "Sharpening", "Makes the final picture crisper (AMD FidelityFX RCAS).",
                                               sharpening)
+        self.ini_toggle(page, "hdr", "HDR10 output",
+                        "Needs HDR turned on in Windows display settings and an HDR10 display. The "
+                        "scene applies after a restart; brightness controls are also in the in-game menu.")
+        self.ini_choice(page, "hdr_peak_nits", "Peak brightness",
+                        "The brightest highlights in nits; match it to your display's peak.",
+                        [("400", "400"), ("1000", "1000"), ("1500", "1500"), ("2000", "2000"),
+                         ("4000", "4000")], recommended="1000")
+        self.ini_choice(page, "hdr_game_brightness", "Game brightness",
+                        "Scene brightness relative to paper white (100% = authored). Changes the 3D "
+                        "scene only; HUD and menus stay at UI brightness. Also in the in-game Image tab.",
+                        [("50", "50%"), ("75", "75%"), ("100", "100%"), ("125", "125%"),
+                         ("150", "150%"), ("200", "200%")], recommended="100")
+        self.ini_choice(page, "hdr_game_nits", "Paper white",
+                        "Diffuse/reference white in nits: the game's 100% white and the reference for "
+                        "UI scaling. 203 = ITU-R BT.2408 HDR reference white (RenoDX ToneMapGameNits). "
+                        "Also adjustable in the in-game Image tab.",
+                        [("100", "100"), ("150", "150"), ("203", "203"), ("300", "300"),
+                         ("400", "400"), ("500", "500")], recommended="203")
+        self.ini_choice(page, "hdr_ui_nits", "UI brightness",
+                        "Reference white for the HUD, menus and the performance counter in nits "
+                        "(RenoDX UI Brightness). Also adjustable in the in-game Image tab.",
+                        [("100", "100"), ("150", "150"), ("203", "203"), ("300", "300"),
+                         ("400", "400"), ("500", "500")], recommended="203")
+        self.ini_choice(page, "hdr_tone_mapper", "Tone mapper",
+                        "Tone mapper for the HDR scene. RenoDX uses the RenoDRT tonemapper; ACES "
+                        "and Vanilla select the other RenoDX pipeline alternatives. Also in the in-game "
+                        "Image tab.",
+                        [("renodx", "RenoDX (RenoDRT)"), ("aces", "ACES"), ("vanilla", "Vanilla")],
+                        recommended="renodx")
         self.ini_toggle(page, "show_fps", "Show performance counter",
                         "FPS, temperatures and memory in a corner of the screen. Insert, then the Overlay "
                         "tab, changes it in the game too.")

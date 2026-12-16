@@ -165,11 +165,17 @@ void Set(Values& v, const std::string& key, const std::string& value) {
     } else if (key == "hdr") {
         v.hdr = i != 0;
     } else if (key == "hdr_peak_nits") {
-        v.hdr_peak_nits = std::clamp(i, 400, 10000);
-    } else if (key == "hdr_game_nits") {
-        v.hdr_game_nits = std::clamp(i, 80, 500);
+        v.hdr_peak_nits = std::clamp(i, 48, 4000);
+    } else if (key == "hdr_game_nits" || key == "hdr_paper_white_nits") {
+        v.hdr_game_nits = std::clamp(i, 48, 500);
+    } else if (key == "hdr_game_brightness") {
+        v.hdr_game_brightness = std::clamp(i, 50, 200);
     } else if (key == "hdr_ui_nits") {
-        v.hdr_ui_nits = std::clamp(i, 80, 500);
+        v.hdr_ui_nits = std::clamp(i, 48, 500);
+    } else if (key == "hdr_tone_mapper") {
+        v.hdr_tone_mapper = value == "vanilla" || value == "0" ? HdrToneMapperVanilla
+                            : value == "aces" || value == "2" ? HdrToneMapperAces
+                                                                : HdrToneMapperRenoDrt;
     } else if (key == "render_resolution") {
         v.render_resolution = Gow3Graphics::ParseResolution(value);
     } else if (key == "engine_fps") {
@@ -214,6 +220,24 @@ void Set(Values& v, const std::string& key, const std::string& value) {
 Values& Get() {
     static Values values;
     return values;
+}
+
+const char* HdrToneMapperName(int mapper) {
+    switch (mapper) {
+    case HdrToneMapperRenoDrt: return "renodx";
+    case HdrToneMapperAces: return "aces";
+    case HdrToneMapperVanilla: return "vanilla";
+    default: return "renodx";
+    }
+}
+
+float HdrToneMapType(int mapper) {
+    switch (mapper) {
+    case HdrToneMapperVanilla: return 0.0f;
+    case HdrToneMapperAces: return 2.0f;
+    case HdrToneMapperRenoDrt:
+    default: return 3.0f;
+    }
 }
 
 namespace {
@@ -280,7 +304,10 @@ void Load() {
         {"GOW3_ASYNC_SHADERS", "async_shaders"},      {"GOW3_DEFERRED_READBACK", "deferred_readback"},
         {"GOW3_STALE_READBACK", "stale_readback"},     {"GOW3_FSR1", "fsr1"},
         {"GOW3_RCAS", "rcas"},                        {"GOW3_FRAMES_AHEAD", "frames_queued"},
-        {"GOW3_HDR_OUTPUT", "hdr"},
+        {"GOW3_HDR_OUTPUT", "hdr"},                    {"GOW3_HDR_PEAK_NITS", "hdr_peak_nits"},
+        {"GOW3_HDR_GAME_NITS", "hdr_game_nits"},
+        {"GOW3_HDR_GAME_BRIGHTNESS", "hdr_game_brightness"},
+        {"GOW3_HDR_UI_NITS", "hdr_ui_nits"},           {"GOW3_HDR_TONE_MAPPER", "hdr_tone_mapper"},
         {"GOW3_PAD_MAP", "pad_map"},                  {"GOW3_KEY_MAP", "key_map"},
         {"GOW3_MOUSE_MAP", "mouse_map"},              {"GOW3_MOUSE", "mouse"},
         {"GOW3_MOUSE_SENS", "mouse_sens"},            {"GOW3_MOUSE_INVERT", "mouse_invert"},
@@ -433,8 +460,11 @@ KeyValues Current() {
                  int(v.fsr1.load()), int(v.rcas.load()), v.rcas_strength.load(), v.frames_queued.load(),
                  int(v.deferred_readback.load()), int(v.stale_readback.load()),
                  int(v.restart_unconfirmed.load()));
-    Append(text, "hdr=%d\nhdr_peak_nits=%d\nhdr_game_nits=%d\nhdr_ui_nits=%d\n", int(v.hdr.load()),
-           v.hdr_peak_nits.load(), v.hdr_game_nits.load(), v.hdr_ui_nits.load());
+    Append(text, "hdr=%d\nhdr_peak_nits=%d\nhdr_game_nits=%d\nhdr_game_brightness=%d\n"
+                 "hdr_ui_nits=%d\nhdr_tone_mapper=%s\n",
+           int(v.hdr.load()), v.hdr_peak_nits.load(), v.hdr_game_nits.load(),
+           v.hdr_game_brightness.load(), v.hdr_ui_nits.load(),
+           HdrToneMapperName(v.hdr_tone_mapper.load()));
     // Read by run.sh at start.
     Append(text, "live_resolution=%s\n", v.live_resolution < 0 ? "auto"
                                                   : v.live_resolution ? "1" : "0");
