@@ -591,10 +591,10 @@ GraphicsPipeline::GraphicsPipeline(
     // (TemporalUpscaler::HdrChain). Draws redirected there need this variant: same shaders and
     // state, only color target 0's format differs (about 1 in 12 pipelines in Uncharted 2).
     // Only when HDR is on at start (HdrPipelines); SDR sessions build none.
-    const bool float_candidate = HdrPipelines() &&
-                                 key.num_color_attachments == 1 && !needs_square_pass &&
+    const bool float_candidate = key.num_color_attachments == 1 && !needs_square_pass &&
                                  (color_formats[0] == vk::Format::eR8G8B8A8Unorm ||
-                                  color_formats[0] == vk::Format::eR8G8B8A8Srgb);
+                                  color_formats[0] == vk::Format::eR8G8B8A8Srgb) &&
+                                 HdrPipelines();
     if (float_candidate) {
         auto float_formats = color_formats;
         float_formats[0] = vk::Format::eR16G16B16A16Sfloat;

@@ -2716,6 +2716,7 @@ void Rasterizer::DrawRecord(const GraphicsPipeline* pipeline, const PreparedDraw
         }
     }
     const auto state = BeginRendering(pipeline);
+    const bool hdr_chain = upscaler->HdrChain();
     if (float_color0 && !pipeline->FloatTargetHandle()) [[unlikely]] {
         SkipFloatTargetDraw(*pipeline);
         return;
@@ -2729,7 +2730,7 @@ void Rasterizer::DrawRecord(const GraphicsPipeline* pipeline, const PreparedDraw
     }
     // Allocate before emitting vertex/index state: a stream-buffer wrap may submit recording.
     vk::DescriptorBufferInfo hdr_settings{};
-    if (upscaler->HdrChain() && pipeline->HdrShadowHandle() && !float_color0) {
+    if (hdr_chain && pipeline->HdrShadowHandle() && !float_color0) {
         const auto& settings = Gow3Settings::Get();
         const std::array<float, 4> values{
             float(settings.hdr_peak_nits.load()),
@@ -2947,7 +2948,7 @@ void Rasterizer::DrawRecord(const GraphicsPipeline* pipeline, const PreparedDraw
         hud_split = false;
         hud_anchor = HudLayout::Anchor::Centre;
     }
-    if (upscaler->HdrChain()) [[unlikely]] {
+    if (hdr_chain) [[unlikely]] {
         RecordHdrShadow(*pipeline, state, is_indexed, num_indices, num_instances, first_vertex,
                         first_instance, hdr_settings);
     }

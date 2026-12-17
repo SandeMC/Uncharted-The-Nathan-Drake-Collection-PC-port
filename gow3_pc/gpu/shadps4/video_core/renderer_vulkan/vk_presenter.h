@@ -84,10 +84,16 @@ public:
         if (!IsHDRSupported()) {
             return;
         }
-        swapchain.SetHDR(enable);
-        pp_settings.hdr = !enable ? 0
+        const u32 mode = !enable ? 0
                           : encode ? HostPasses::PostProcessingPass::HdrEncode
                                    : HostPasses::PostProcessingPass::HdrGuestPq;
+        // Called from the guest flip every present: only touch the swapchain when the mode
+        // actually changes (an SDR session does no work here).
+        if (swapchain.GetHDR() == enable && pp_settings.hdr == mode) {
+            return;
+        }
+        swapchain.SetHDR(enable);
+        pp_settings.hdr = mode;
     }
 
     VideoCore::Image& RegisterVideoOutSurface(

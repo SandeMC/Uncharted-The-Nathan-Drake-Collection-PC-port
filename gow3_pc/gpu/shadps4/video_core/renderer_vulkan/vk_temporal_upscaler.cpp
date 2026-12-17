@@ -29,6 +29,7 @@
 #include "video_core/renderer_vulkan/vk_shader_util.h"
 #include "video_core/renderer_vulkan/vk_camera_motion.h"
 #include "video_core/renderer_vulkan/vk_frame_capture.h"
+#include "video_core/renderer_vulkan/hdr_session.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_runtime.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
@@ -389,8 +390,9 @@ bool TemporalUpscaler::OnFrameStart() {
     display_redirect = ui_phase || composite_done;
     // gow3: HDR10 output (Stage 2: the HUD and display buffers in RGBA16F), for this frame.
     // Its draws need the float-target pipelines, built only when HDR was on at start.
-    hdr_chain = composite_frames && Gow3Settings::Get().hdr && Gow3Settings::Get().hdr_supported &&
-                Gow3Settings::Get().hdr_pipelines;
+    hdr_chain = composite_frames &&
+                HdrSession::HdrChainActive(true, settings.hdr, settings.hdr_supported,
+                                           settings.hdr_pipelines);
     tone_shadow.drawn = scene_shadow.drawn = false;
     hdr_output = false;
     composite_done = false;
@@ -1624,7 +1626,9 @@ void TemporalUpscaler::RunUiOnly(VideoCore::ImageId color_id, VideoCore::ImageId
     done_this_frame = ui_phase = true;
     ui_color = color_id;
     ui_depth = depth_id;
-    DecodeToHdrUi(cmd);
+    if (hdr_chain) {
+        DecodeToHdrUi(cmd);
+    }
 }
 
 void TemporalUpscaler::RunScaled() {
@@ -1771,7 +1775,9 @@ void TemporalUpscaler::RunScaled() {
                              oh, frame_ms);
         }
         hdr_output = hdr_input && ok4;
-        LogHdrUpscale(hdr_output);
+        if (hdr_output) {
+            LogHdrUpscale(true);
+        }
         if (ok4) {
             if (Gow3Settings::Get().upscaler != Gow3Settings::UpscalerTaa) {
                 ExtraSharpen(cmdbuf, vk::Image(output_image), false, ow, oh);
@@ -1859,7 +1865,9 @@ void TemporalUpscaler::RunScaled() {
             ui_color = ldr_target;
             ui_depth = camera_motion.Depth();
             // TAA's output is at the render size (tw x th).
-            DecodeToHdrUi(cmdbuf, hdr_output ? *output_view : vk::ImageView{}, tw, th);
+            if (hdr_chain) {
+                DecodeToHdrUi(cmdbuf, hdr_output ? *output_view : vk::ImageView{}, tw, th);
+            }
         }
         return;
     }
@@ -1948,7 +1956,9 @@ void TemporalUpscaler::RunScaled() {
         reset = false;
         dispatched_last_frame = true;
         hdr_output = fsr3_hdr;
-        LogHdrUpscale(hdr_output);
+        if (hdr_output) {
+            LogHdrUpscale(true);
+        }
         ExtraSharpen(cmdbuf, vk::Image(fsr3_hdr ? output_image : ui_image), !fsr3_hdr, ow, oh);
         if (fsr3_hdr) {
             barrier(vk::Image(output_image), vk::ImageAspectFlagBits::eColor,
@@ -1986,7 +1996,9 @@ void TemporalUpscaler::RunScaled() {
         ui_phase = true;
         ui_color = ldr_target;
         ui_depth = camera_motion.Depth();
-        DecodeToHdrUi(cmdbuf, hdr_output ? *output_view : vk::ImageView{});
+        if (hdr_chain) {
+            DecodeToHdrUi(cmdbuf, hdr_output ? *output_view : vk::ImageView{});
+        }
     }
 }
 
@@ -2005,12 +2017,16 @@ void TemporalUpscaler::LogHdrUpscale(bool hdr, const char* name) {
 }
 
 // gow3: GOW3_HDR_TRACE=1: each (use, view format) pair on the output-size images, once.
-static void HdrTraceUse(const char* use, vk::Format format) {
+static bool HdrTraceEnabled() {
     static const bool trace = [] {
         const char* env = std::getenv("GOW3_HDR_TRACE");
         return env && env[0] == '1';
     }();
-    if (!trace) {
+    return trace;
+}
+
+static void HdrTraceUse(const char* use, vk::Format format) {
+    if (!HdrTraceEnabled()) {
         return;
     }
     static std::mutex mutex;
@@ -2262,11 +2278,7 @@ vk::ImageView TemporalUpscaler::Mirror(vk::Image image, std::vector<MirrorView>&
     views.push_back({format, mapping, std::move(view)});
     // gow3: GOW3_HDR_TRACE=1 lists the view formats the HUD and display passes use on the
     // output-size images (HDR10 planning).
-    static const bool trace = [] {
-        const char* env = std::getenv("GOW3_HDR_TRACE");
-        return env && env[0] == '1';
-    }();
-    if (trace) {
+    if (HdrTraceEnabled()) {
         const char* kind = image == vk::Image(ui_image) ? "ui_image" : "display";
         std::printf("HDR trace: new %s view %s (identity mapping %d), ui_phase=%d\n", kind,
                     vk::to_string(format).c_str(), int(mapping == vk::ComponentMapping{}),
@@ -2280,14 +2292,18 @@ bool TemporalUpscaler::RedirectColor(VideoCore::ImageId color,
     redirected_float = false;
     if (ui_phase && color == ui_color) {
         if (hdr_chain && ui_hdr_image) {
-            HdrTraceUse("HUD draw into ui_hdr_image", view_info.format);
+            if (HdrTraceEnabled()) {
+                HdrTraceUse("HUD draw into ui_hdr_image", view_info.format);
+            }
             target = {Mirror(vk::Image(ui_hdr_image), ui_hdr_views,
                              vk::Format::eR16G16B16A16Sfloat, {}),
                       vk::ImageLayout::eGeneral, ui_width, ui_height, true};
             redirected_float = true;
             return true;
         }
-        HdrTraceUse("HUD draw into ui_image", view_info.format);
+        if (hdr_chain && HdrTraceEnabled()) {
+            HdrTraceUse("HUD draw into ui_image", view_info.format);
+        }
         target = {Mirror(vk::Image(ui_image), ui_views, view_info.format, {}),
                   vk::ImageLayout::eGeneral, ui_width, ui_height, true};
         return true;
@@ -2322,7 +2338,9 @@ bool TemporalUpscaler::RedirectColor(VideoCore::ImageId color,
         cmd.pipelineBarrier2({.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &b});
     });
     display.valid = true;
-    HdrTraceUse("draw into display buffer", view_info.format);
+    if (hdr_chain && HdrTraceEnabled()) {
+        HdrTraceUse("draw into display buffer", view_info.format);
+    }
     redirected_float = display.format == vk::Format::eR16G16B16A16Sfloat;
     target = {Mirror(vk::Image(display.image), display.views,
                      redirected_float ? display.format : view_info.format, {}),
@@ -2464,7 +2482,7 @@ void TemporalUpscaler::UpscaleToUi(VideoCore::ImageId source) {
         if (HdrSceneInput(ldr.info.size.width, ldr.info.size.height)) {
             LogHdrUpscale(true, "the stretch");
             DecodeToHdrUi(cmd, *scene_shadow.view, w, h);
-        } else {
+        } else if (hdr_chain) {
             DecodeToHdrUi(cmd);
         }
     }
@@ -2685,7 +2703,9 @@ bool TemporalUpscaler::RedirectSampled(VideoCore::ImageId image,
             cmd.pipelineBarrier2({.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &b});
         });
     }
-    HdrTraceUse("sampled read of ui_image", info.format);
+    if (hdr_chain && HdrTraceEnabled()) {
+        HdrTraceUse("sampled read of ui_image", info.format);
+    }
     view = hdr_chain && ui_hdr_image
                ? Mirror(vk::Image(ui_hdr_image), ui_hdr_views, vk::Format::eR16G16B16A16Sfloat,
                         info.mapping)

@@ -1,5 +1,6 @@
 """HDR composition invariants: scene brightness survives UI-white rebasing and PQ encoding."""
 import math
+from pathlib import Path
 import unittest
 
 
@@ -63,6 +64,16 @@ class CompositionTests(unittest.TestCase):
         self.assertAlmostEqual(encode_pq(1.0, 500.0), pq(500.0), places=10)
         self.assertAlmostEqual(encode_pq(4.0, 500.0), pq(1000.0), places=10)
         self.assertLessEqual(encode_pq(100.0, 500.0), pq(peak) + 1e-15)
+
+    def test_sdr_post_process_keeps_the_hdr_path_out(self):
+        # The SDR presentation pipeline must stay the pre-HDR shader: the HDR10 branches and
+        # helpers live only in post_process.frag, used by the lazily built HDR pipeline.
+        shaders = Path(__file__).resolve().parent.parent / 'gpu/shadps4/video_core/host_shaders'
+        sdr = (shaders / 'post_process_sdr.frag').read_text()
+        hdr = (shaders / 'post_process.frag').read_text()
+        self.assertNotIn('hdr_common.glsl', sdr)
+        self.assertNotIn('Hdr10FromLinear', sdr)
+        self.assertIn('Hdr10FromLinear', hdr)
 
 
 if __name__ == '__main__':

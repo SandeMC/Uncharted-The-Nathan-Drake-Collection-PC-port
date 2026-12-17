@@ -53,6 +53,7 @@ std::mutex scratch_mutex;
 
 // The keys of the movie shaders seen (ShaderKey), for CoverDisplay.
 std::array<std::atomic<std::uint64_t>, 8> movie_keys{};
+std::atomic<bool> movie_keys_present{false};
 
 bool IsMovieKey(std::uint64_t key) {
     for (const auto& entry : movie_keys) {
@@ -64,6 +65,7 @@ bool IsMovieKey(std::uint64_t key) {
 }
 
 void AddMovieKey(std::uint64_t key) {
+    movie_keys_present.store(true, std::memory_order_release);
     if (IsMovieKey(key)) {
         return;
     }
@@ -222,8 +224,21 @@ bool MovieShaderConstant(std::uint32_t bits, float& patched) {
 
 void CoverDisplay(std::uint64_t key, std::uint32_t threads_x, std::uint32_t threads_y,
                   std::uint32_t& groups_x, std::uint32_t& groups_y) {
+    // Called for every compute dispatch: no movie shader has been compiled yet in most
+    // sessions, so leave before touching the display size or the key table.
+    if (!movie_keys_present.load(std::memory_order_acquire)) {
+        return;
+    }
     const Size& display = Display();
-    if (!display.width || !threads_x || !threads_y || !IsMovieKey(key)) {
+    if (!display.width || !threads_x || !threads_y) {
+        return;
+    }
+    // The player's dispatch count is the display size divided by the thread count, rounded
+    // down. When both dimensions already divide exactly the patch cannot add any group.
+    if (display.width % threads_x == 0 && display.height % threads_y == 0) {
+        return;
+    }
+    if (!IsMovieKey(key)) {
         return;
     }
     groups_x = std::max(groups_x, (display.width + threads_x - 1) / threads_x);

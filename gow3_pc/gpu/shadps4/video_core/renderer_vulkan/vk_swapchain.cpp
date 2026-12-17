@@ -503,10 +503,9 @@ void Swapchain::Destroy() {
 }
 
 void Swapchain::UpdateHdrMetadata(float peak_nits) {
-    if (!needs_hdr || !swapchain || !set_hdr_metadata || peak_nits <= 0.0f) {
-        return;
-    }
-    if (hdr_metadata_peak > 0.0f && std::abs(hdr_metadata_peak - peak_nits) < 0.5f) {
+    if (!swapchain ||
+        !HdrSession::HdrMetadataNeeded(needs_hdr, set_hdr_metadata != nullptr, peak_nits,
+                                       hdr_metadata_peak)) {
         return;
     }
     VkHdrMetadataEXT metadata{};

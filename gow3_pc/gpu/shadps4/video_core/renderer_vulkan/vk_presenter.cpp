@@ -169,6 +169,9 @@ Presenter::Presenter(Frontend::WindowSDL& window_, AmdGpu::Liverpool* liverpool_
     Gow3Settings::Get().hdr_supported = swapchain.HasHDR();
     // Before the pipeline warm-up below: SDR sessions build none of the HDR10 pipelines.
     Gow3Settings::Get().hdr_pipelines = Gow3Settings::Get().hdr && swapchain.HasHDR();
+    if (Gow3Settings::Get().hdr_pipelines) {
+        pp_pass.EnsureHdrPipelines();
+    }
 
     const bool binary_cache = EmulatorSettingsImpl::Flag("GOW3_PIPELINE_BINARIES", false) &&
                               EmulatorSettings.IsPipelineCacheEnabled();
@@ -745,12 +748,14 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
     pp_settings.srgb_input =
         attribute.attrib.pixel_format == Libraries::VideoOut::PixelFormat::A2R10G10B10Srgb ||
         stored_display;
-    // The float composition is expressed in UI-white units: the scene was rebased before
-    // HUD/menu blending, so its physical brightness stays independent of UI brightness.
-    pp_settings.game_nits = stored_display && display.white_nits > 0.0f
-                                ? display.white_nits : float(graphics.hdr_game_nits.load());
-    pp_settings.peak_nits = float(graphics.hdr_peak_nits.load());
-    pp_settings.ui_nits = float(graphics.hdr_ui_nits.load());
+    if (pp_settings.hdr != 0) {
+        // The float composition is expressed in UI-white units: the scene was rebased before
+        // HUD/menu blending, so its physical brightness stays independent of UI brightness.
+        pp_settings.game_nits = stored_display && display.white_nits > 0.0f
+                                    ? display.white_nits : float(graphics.hdr_game_nits.load());
+        pp_settings.peak_nits = float(graphics.hdr_peak_nits.load());
+        pp_settings.ui_nits = float(graphics.hdr_ui_nits.load());
+    }
     pp_pass.Render(cmdbuf, image_view, image_size, *frame, pp_settings);
     if (frame_dump) {
         // The presented image as the swapchain blit reads it (General after the pass).
@@ -1197,7 +1202,9 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
     if (window.GetWidth() != swapchain.GetWidth() || window.GetHeight() != swapchain.GetHeight()) {
         swapchain.Recreate(window.GetWidth(), window.GetHeight());
     }
-    swapchain.UpdateHdrMetadata(float(Gow3Settings::Get().hdr_peak_nits.load()));
+    if (swapchain.GetHDR()) {
+        swapchain.UpdateHdrMetadata(float(Gow3Settings::Get().hdr_peak_nits.load()));
+    }
 
     if (!swapchain.AcquireNextImage()) {
         swapchain.Recreate(window.GetWidth(), window.GetHeight());

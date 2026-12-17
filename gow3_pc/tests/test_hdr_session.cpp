@@ -58,5 +58,20 @@ int main() {
     static_assert(ShadowShaderUsable(true, true));
     static_assert(!ShadowShaderUsable(false, true));
     static_assert(!ShadowShaderUsable(true, false));
-    std::puts("HDR session: PASS (SDR format pick, native composite without HDR, shadow shader)");
+
+    // The HDR float chain is off unless every part is enabled (SDR sessions do no HDR work).
+    static_assert(HdrChainActive(true, true, true, true));
+    static_assert(!HdrChainActive(false, true, true, true));
+    static_assert(!HdrChainActive(true, false, true, true));
+    static_assert(!HdrChainActive(true, true, false, true));
+    static_assert(!HdrChainActive(true, true, true, false));
+    // Metadata is only sent to an HDR swapchain, and only when the peak changed.
+    assert(!HdrMetadataNeeded(false, true, 1000.0f, 0.0f));
+    assert(!HdrMetadataNeeded(true, false, 1000.0f, 0.0f));
+    assert(!HdrMetadataNeeded(true, true, 0.0f, 0.0f));
+    assert(HdrMetadataNeeded(true, true, 1000.0f, 0.0f));
+    assert(!HdrMetadataNeeded(true, true, 1000.2f, 1000.0f));
+    assert(HdrMetadataNeeded(true, true, 1001.0f, 1000.0f));
+    std::puts("HDR session: PASS (SDR format pick, native composite without HDR, shadow shader, "
+              "HDR chain/metadata gating)");
 }

@@ -2,6 +2,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <initializer_list>
 #include <span>
 #include <string>
@@ -55,6 +56,22 @@ inline std::vector<std::string> NativeCompositeVariables(const char* listed) {
 // needs_manual_interpolation). Elsewhere the scene stays SDR inside HDR10 output.
 constexpr bool ShadowShaderUsable(bool fragment_shader_barycentric, bool nvidia_driver) {
     return fragment_shader_barycentric && nvidia_driver;
+}
+
+// The HDR10 float HUD / display chain is only active for a composite frame when the user
+// enabled HDR, the display offers HDR10 and the session built its HDR pipelines at start.
+// An SDR session keeps the whole chain off (no float images, compute transfers or barriers).
+constexpr bool HdrChainActive(bool composite_frames, bool hdr_setting, bool hdr_supported,
+                              bool hdr_pipelines) {
+    return composite_frames && hdr_setting && hdr_supported && hdr_pipelines;
+}
+
+// VK_EXT_hdr_metadata only matters for an HDR swapchain; the Rec.2020/D65 metadata is resent
+// when the peak brightness changes by at least half a nit.
+inline bool HdrMetadataNeeded(bool hdr_output, bool metadata_supported, float peak_nits,
+                              float last_peak) {
+    return hdr_output && metadata_supported && peak_nits > 0.0f &&
+           !(last_peak > 0.0f && std::abs(last_peak - peak_nits) < 0.5f);
 }
 
 } // namespace Vulkan::HdrSession
